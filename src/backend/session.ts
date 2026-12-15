@@ -41,7 +41,8 @@ export async function loadCurrentUser(): Promise<CurrentUser | null> {
 
   let profile = await read()
   if (!profile) {
-    await backend.from('profiles').insert({ email: user.email, username: user.name || user.email.split('@')[0] })
+    const email = user.email ?? ''
+    await backend.from('profiles').insert({ email, username: user.name || email.split('@')[0] })
     profile = await read()
   }
   if (!profile) throw new Error('Could not load your profile.')
