@@ -42,7 +42,7 @@ function check<T>(res: { data: T | null; errors?: { message: string }[] }): T {
 export const adminApi = {
   listUsers: async (): Promise<AdminUser[]> => {
     const rows = check(await client.queries.adminListUsers()) ?? []
-    return rows.filter((r) => r !== null).map((r) => ({
+    return rows.filter((r): r is NonNullable<typeof r> => r != null).map((r) => ({
       username: r.username,
       email: r.email ?? '',
       displayName: r.displayName ?? '',
