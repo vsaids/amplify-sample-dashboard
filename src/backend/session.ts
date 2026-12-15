@@ -1,57 +1,81 @@
-import { fetchAuthSession, fetchUserAttributes } from 'aws-amplify/auth'
-import { useEffect, useState } from 'react'
-import { client } from './api'
+import { backend, fail } from './client'
 
 export interface CurrentUser {
+  id: string
   email: string
   username: string
   isAdmin: boolean
+  enabled: boolean
 }
 
-export function useCurrentUser() {
-  const [user, setUser] = useState<CurrentUser | null>(null)
-  useEffect(() => {
-    ;(async () => {
-      const [session, attrs] = await Promise.all([fetchAuthSession(), fetchUserAttributes()])
-      const groups = session.tokens?.accessToken.payload['cognito:groups']
-      setUser({
-        email: attrs.email ?? '',
-        username: attrs.preferred_username ?? attrs.email ?? '',
-        isAdmin: Array.isArray(groups) && groups.includes('admin'),
-      })
-    })().catch(() => setUser({ email: '', username: '', isAdmin: false }))
-  }, [])
-  return user
+interface ProfileRow {
+  id: string
+  email: string
+  username: string
+  is_admin: boolean
+  enabled: boolean
+  created_at: string
+}
+
+const COLUMNS = 'id, email, username, is_admin, enabled, created_at'
+
+const toUser = (p: ProfileRow): CurrentUser => ({
+  id: p.id,
+  email: p.email,
+  username: p.username,
+  isAdmin: p.is_admin && p.enabled,
+  enabled: p.enabled,
+})
+
+// Returns null when signed out. Creates the profile row on first sign-in.
+export async function loadCurrentUser(): Promise<CurrentUser | null> {
+  const { data: sessionData } = await backend.auth.getSession()
+  const user = sessionData.session?.user
+  if (!user) return null
+
+  const read = async () => {
+    const { data, error } = await backend.from('profiles').select(COLUMNS).eq('id', user.id).maybeSingle()
+    fail(error)
+    return data as ProfileRow | null
+  }
+
+  let profile = await read()
+  if (!profile) {
+    await backend.from('profiles').insert({ email: user.email, username: user.name || user.email.split('@')[0] })
+    profile = await read()
+  }
+  if (!profile) throw new Error('Could not load your profile.')
+  return toUser(profile)
 }
 
 export interface AdminUser {
+  id: string
   username: string
   email: string
-  displayName: string
-  status: string
   enabled: boolean
   isAdmin: boolean
   createdAt: string
 }
 
-function check<T>(res: { data: T | null; errors?: { message: string }[] }): T {
-  if (res.errors?.length) throw new Error(res.errors[0].message)
-  return res.data as T
+const update = async (id: string, changes: { enabled?: boolean; is_admin?: boolean }) => {
+  const { data, error } = await backend.from('profiles').update(changes).eq('id', id).select('id')
+  fail(error)
+  if (!(data as unknown[] | null)?.length) throw new Error('Update was not allowed.')
 }
 
 export const adminApi = {
   listUsers: async (): Promise<AdminUser[]> => {
-    const rows = check(await client.queries.adminListUsers()) ?? []
-    return rows.filter((r): r is NonNullable<typeof r> => r != null).map((r) => ({
-      username: r.username,
-      email: r.email ?? '',
-      displayName: r.displayName ?? '',
-      status: r.status ?? '',
-      enabled: r.enabled,
-      isAdmin: r.isAdmin,
-      createdAt: r.createdAt ?? '',
+    const { data, error } = await backend.from('profiles').select(COLUMNS).order('created_at')
+    fail(error)
+    return ((data ?? []) as ProfileRow[]).map((p) => ({
+      id: p.id,
+      username: p.username,
+      email: p.email,
+      enabled: p.enabled,
+      isAdmin: p.is_admin,
+      createdAt: p.created_at,
     }))
   },
-  setEnabled: async (username: string, enabled: boolean) => { check(await client.mutations.adminSetUserEnabled({ username, enabled })) },
-  setAdmin: async (username: string, admin: boolean) => { check(await client.mutations.adminSetUserAdmin({ username, admin })) },
+  setEnabled: (id: string, enabled: boolean) => update(id, { enabled }),
+  setAdmin: (id: string, admin: boolean) => update(id, { is_admin: admin }),
 }

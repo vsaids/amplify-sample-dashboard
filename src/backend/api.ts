@@ -1,55 +1,54 @@
-import { Amplify } from 'aws-amplify'
-import { getCurrentUser } from 'aws-amplify/auth'
-import { generateClient } from 'aws-amplify/data'
-import { downloadData, remove, uploadData } from 'aws-amplify/storage'
-import type { Schema } from '../../amplify/data/resource'
+import { backend, fail } from './client'
 
-const outputs = Object.values(import.meta.glob('../../amplify_outputs.json', { eager: true, import: 'default' }))[0]
-if (outputs) Amplify.configure(outputs as Parameters<typeof Amplify.configure>[0])
-export const isAmplifyConfigured = Boolean(outputs)
+const MAX_FILE_BYTES = 8 * 1024 * 1024
 
-export const client = generateClient<Schema>()
-
-const userKey = async (key: string) => `${(await getCurrentUser()).userId}:${key}`
-
-const readDoc = async (key: string) => {
-  const { data, errors } = await client.models.Doc.get({ key: await userKey(key) })
-  if (errors?.length) throw new Error(errors[0].message)
-  return data?.body ?? null
+const userId = async () => {
+  const { data } = await backend.auth.getSession()
+  const id = data.session?.user.id
+  if (!id) throw new Error('Not signed in.')
+  return id
 }
 
-const writeDoc = async (key: string, body: string) => {
-  const scopedKey = await userKey(key)
-  const { data: existing, errors } = await client.models.Doc.get({ key: scopedKey })
-  if (errors?.length) throw new Error(errors[0].message)
-  const res = existing
-    ? await client.models.Doc.update({ key: scopedKey, body })
-    : await client.models.Doc.create({ key: scopedKey, body })
-  if (res.errors?.length) throw new Error(res.errors[0].message)
-}
-
-const path = (id: string) => ({ identityId }: { identityId?: string }) => {
-  if (!identityId) throw new Error('Authenticated storage identity is unavailable.')
-  return `files/${identityId}/${id}`
-}
+const toDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
 
 export const api = {
   getData: async <T>(id: string) => {
-    const body = await readDoc(`data-${id}`)
+    const { data, error } = await backend.from('docs').select('body').eq('key', `data-${id}`).maybeSingle()
+    fail(error)
+    const body = (data as { body: string } | null)?.body
     return body ? (JSON.parse(body) as T) : null
   },
-  putData: (id: string, body: string) => writeDoc(`data-${id}`, body),
+  putData: async (id: string, body: string) => {
+    const { error } = await backend
+      .from('docs')
+      .upsert({ owner_id: await userId(), key: `data-${id}`, body, updated_at: new Date().toISOString() }, { onConflict: 'owner_id,key' })
+    fail(error)
+  },
   putFile: async (id: string, blob: Blob) => {
-    await uploadData({ path: path(id), data: blob, options: { contentType: blob.type || 'application/octet-stream' } }).result
+    if (blob.size > MAX_FILE_BYTES) throw new Error('Files must be 8 MB or smaller.')
+    const { error } = await backend
+      .from('files')
+      .upsert({ owner_id: await userId(), id, content_type: blob.type || 'application/octet-stream', data: await toDataUrl(blob) }, { onConflict: 'owner_id,id' })
+    fail(error)
   },
   getFile: async (id: string) => {
     try {
-      return await (await downloadData({ path: path(id) }).result).body.blob()
+      const { data, error } = await backend.from('files').select('data').eq('id', id).maybeSingle()
+      fail(error)
+      const url = (data as { data: string } | null)?.data
+      return url ? await (await fetch(url)).blob() : undefined
     } catch {
       return undefined
     }
   },
   deleteFile: async (id: string) => {
-    await remove({ path: path(id) })
+    const { error } = await backend.from('files').delete().eq('id', id)
+    fail(error)
   },
 }

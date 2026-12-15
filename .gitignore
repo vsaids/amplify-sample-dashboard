@@ -29,7 +29,7 @@ dist-ssr
 *.pem
 *.pdf
 
-amplify_outputs.json
+.secrets/
+amplify.local.json
 .amplify
-amplify_outputs.json.bak
 .idea/

@@ -1,15 +1,15 @@
 # Health Tracker
 
-Health Tracker manages daily logs, lab results, documents, checklists, calendar events, and general health insights. Each user signs in with their own account and sees only their own data. It runs on AWS Amplify Gen 2.
+Health Tracker manages daily logs, lab results, documents, checklists, calendar events, and general health insights. Each user signs in with their own account and sees only their own data. It runs on the AWS Amplify backend (managed Postgres, auth and data API).
 
 The app's insights are general information only—not medical advice or a substitute for care from a qualified health professional.
 
 ## Features
 
-- Email + username + password accounts (self sign-up with email confirmation, password reset)
-- Per-user data: records live in DynamoDB scoped to the owner, documents in S3 under the user's own path
-- Admin role: list users, disable/enable accounts, grant or revoke admin. Admins cannot read other users' health data
-- Configurable dashboard, daily logs, lab trends, calendar, document uploads, checklists
+- Email + username + password accounts (self sign-up)
+- Per-user data: every row is owned by one user and protected by row-level security
+- The first account created becomes the admin. Admins can disable/enable accounts and grant or revoke admin, but cannot read other users' health data
+- Configurable dashboard, daily logs, lab trends, calendar, document uploads (up to 8 MB each), checklists
 - JSON export/import of your data; uploaded documents are not included
 
 ## Architecture
@@ -17,55 +17,47 @@ The app's insights are general information only—not medical advice or a substi
 | Piece | Service |
 | --- | --- |
 | Hosting | Amplify Hosting (Vite build in `dist/`) |
-| Login | Cognito user pool (email login, required username, `admin` group) |
-| Data | AppSync + DynamoDB (`Doc` model, owner-only) |
-| Files | S3 (`files/{identity}/*`, owner-only) |
-| Admin actions | Lambda `admin-users`, callable only by the `admin` group |
-| Default admin | Lambda `post-confirmation` adds the user who confirms `ADMIN_EMAIL` to the `admin` group |
+| Login | Amplify backend auth (email + password) |
+| Data | Amplify backend Postgres, accessed through the data API with row-level security |
+| Schema | SQL files in `migrations/`, applied on every deployment |
+| Admin | `profiles` table with `is_admin` / `enabled` flags, enforced by RLS policies |
 
 ## Deploy
 
-1. Push this repo to GitHub and connect it in **AWS Amplify Hosting** (the root `amplify.yml` deploys the backend and frontend).
-2. In Amplify, open **Hosting > Environment variables** and set `ADMIN_EMAIL` to the email of the default admin.
-3. Deploy. Then open the app, choose **Create Account** using exactly that email, confirm the emailed code, and sign in. That account is the admin and sees an **Admin** tab.
+1. Push this repo to the branch your Amplify app deploys from. Each deployment applies new files in `migrations/`.
+2. Open the deployed site right away and choose **Create an account**. The first account created becomes the admin and sees an **Admin** tab.
+3. Everyone else can sign up; the admin can disable accounts from the **Admin** tab. A disabled user can still sign in but cannot read or save data.
 
-Anyone else can sign up; the admin can disable accounts from the **Admin** tab. Disabling blocks new sign-ins; an existing session can stay valid for up to an hour.
+If the app has no backend yet, add one first (see the Amplify docs: *Add or remove a backend*). `amplify.jsonc` holds the app name, build settings, and auth settings.
 
 ## Run locally
 
-Requires Node.js 22.15+ and AWS credentials for your account.
+Requires Node.js 24+, Docker or Finch, and the AWS CLI v2 (`aws amplifygen3`).
 
 ```sh
 npm install
-npm run sandbox   # in one terminal: deploys a personal backend and writes amplify_outputs.json
-npm run dev       # in another terminal
+aws amplifygen3 local run   # starts the local backend, applies migrations, and runs the dev server
 ```
-
-Set `ADMIN_EMAIL` in your shell before `npm run sandbox` to make that email the admin in the sandbox. Sandbox resources may incur small charges; delete them with `npx ampx sandbox delete`.
 
 ### Available scripts
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Start the Vite frontend |
+| `npm run dev` | Start the Vite frontend (needs `AMPLIFY_BACKEND_URL` and `AMPLIFY_BACKEND_PUBLISHABLE_KEY`) |
 | `npm run build` | Type-check and build the frontend |
 | `npm run lint` | Run Oxlint |
 | `npm run preview` | Preview the frontend build |
-| `npm run sandbox` | Start an Amplify sandbox backend |
 
 ## Project layout
 
 ```text
 src/
-  components/  React UI, organized by feature (admin, calendar, dashboard, views)
-  backend/     Amplify data/storage client, session helpers, persistence hooks
+  components/  React UI, organized by feature (admin, auth, calendar, dashboard, views)
+  backend/     Backend client, session/admin helpers, persistence hooks
   domain/      Data models, health insights, and milestones
-  App.tsx      Sign-in (Authenticator) and application composition
-amplify/
-  auth/        Cognito config, `admin` group, post-confirmation trigger
-  data/        Data model and admin-only operations
-  storage/     S3 access rules
-  functions/   admin-users Lambda
+  App.tsx      Sign-in gate and application composition
+migrations/    SQL tables, grants and row-level security policies
+amplify.jsonc  App name, build settings and auth settings
 ```
 
 ## CI
