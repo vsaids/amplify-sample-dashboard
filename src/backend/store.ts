@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
-import { copyBrowserDataToBackend } from './migrate'
 import { defaultData, type AppData } from '../domain/data'
 
 export const DATA_ID = 'main'
@@ -24,9 +23,7 @@ export function useAppData() {
   useEffect(() => {
     let alive = true
     ;(async () => {
-      let d = await api.getData<AppData>(DATA_ID)
-      // First run on the backend: bring over data saved in this browser, if any
-      if (!d && (await copyBrowserDataToBackend().catch(() => false))) d = await api.getData<AppData>(DATA_ID)
+      const d = await api.getData<AppData>(DATA_ID)
       if (!alive) return
       setData(mergeData(d))
       loaded.current = true

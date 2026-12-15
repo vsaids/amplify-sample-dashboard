@@ -1,72 +1,71 @@
 # Health Tracker
 
-Health Tracker manages daily logs, lab results, documents, checklists, calendar events, and general health insights. Local mode is the default and stores data on the computer running the app.
+Health Tracker manages daily logs, lab results, documents, checklists, calendar events, and general health insights. Each user signs in with their own account and sees only their own data. It runs on AWS Amplify Gen 2.
 
 The app's insights are general information only—not medical advice or a substitute for care from a qualified health professional.
 
 ## Features
 
-- Configurable dashboard
-- Daily logs for measurements, symptoms, supplements, mood, energy, and notes
-- Lab-result history, reference ranges, and trends
-- Calendar for appointments, personal events, and generated milestones
-- Document uploads and downloads
-- Phase-based checklists and dashboard insights
-- JSON export/import for profile data; uploaded documents are not included
+- Email + username + password accounts (self sign-up with email confirmation, password reset)
+- Per-user data: records live in DynamoDB scoped to the owner, documents in S3 under the user's own path
+- Admin role: list users, disable/enable accounts, grant or revoke admin. Admins cannot read other users' health data
+- Configurable dashboard, daily logs, lab trends, calendar, document uploads, checklists
+- JSON export/import of your data; uploaded documents are not included
 
-## Requirements
+## Architecture
 
-- Node.js 22.15 or newer
-- npm
-- Internet access to the public npm registry
+| Piece | Service |
+| --- | --- |
+| Hosting | Amplify Hosting (Vite build in `dist/`) |
+| Login | Cognito user pool (email login, required username, `admin` group) |
+| Data | AppSync + DynamoDB (`Doc` model, owner-only) |
+| Files | S3 (`files/{identity}/*`, owner-only) |
+| Admin actions | Lambda `admin-users`, callable only by the `admin` group |
+| Default admin | Lambda `post-confirmation` adds the user who confirms `ADMIN_EMAIL` to the `admin` group |
 
-Install dependencies:
+## Deploy
 
-```sh
-npm ci
-```
+1. Push this repo to GitHub and connect it in **AWS Amplify Hosting** (the root `amplify.yml` deploys the backend and frontend).
+2. In Amplify, open **Hosting > Environment variables** and set `ADMIN_EMAIL` to the email of the default admin.
+3. Deploy. Then open the app, choose **Create Account** using exactly that email, confirm the emailed code, and sign in. That account is the admin and sees an **Admin** tab.
+
+Anyone else can sign up; the admin can disable accounts from the **Admin** tab. Disabling blocks new sign-ins; an existing session can stay valid for up to an hour.
 
 ## Run locally
 
-For development, start the API server and the Vite frontend in separate terminals.
-
-Terminal 1:
+Requires Node.js 22.15+ and AWS credentials for your account.
 
 ```sh
-npm start
+npm install
+npm run sandbox   # in one terminal: deploys a personal backend and writes amplify_outputs.json
+npm run dev       # in another terminal
 ```
 
-Terminal 2:
-
-```sh
-npm run dev
-```
-
-Open <http://127.0.0.1:5174>. Vite proxies API requests to the local server on port `5173`.
-
-The local server stores health data and uploaded files under `data/`. The directory is ignored by Git; keep it private and back it up securely. The server binds to localhost by default. Do not expose it to a public or untrusted network.
+Set `ADMIN_EMAIL` in your shell before `npm run sandbox` to make that email the admin in the sandbox. Sandbox resources may incur small charges; delete them with `npx ampx sandbox delete`.
 
 ### Available scripts
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Start the local Vite frontend |
-| `npm run build` | Type-check and build the local frontend |
+| `npm run dev` | Start the Vite frontend |
+| `npm run build` | Type-check and build the frontend |
 | `npm run lint` | Run Oxlint |
 | `npm run preview` | Preview the frontend build |
-| `npm start` | Serve the built frontend and local API on port `5173` |
-
-The Windows [Start Health Tracker.bat](./Start%20Health%20Tracker.bat) and macOS [start-health-tracker.command](./start-health-tracker.command) scripts build the app if needed, start the local server, and open it in a browser.
+| `npm run sandbox` | Start an Amplify sandbox backend |
 
 ## Project layout
 
 ```text
 src/
-  components/  React UI, organized by feature
-  backend/     Local API adapter, persistence hooks, and data migration
+  components/  React UI, organized by feature (admin, calendar, dashboard, views)
+  backend/     Amplify data/storage client, session helpers, persistence hooks
   domain/      Data models, health insights, and milestones
-  App.tsx      Application composition
-server/        Local Node.js API and static-file server
+  App.tsx      Sign-in (Authenticator) and application composition
+amplify/
+  auth/        Cognito config, `admin` group, post-confirmation trigger
+  data/        Data model and admin-only operations
+  storage/     S3 access rules
+  functions/   admin-users Lambda
 ```
 
 ## CI
