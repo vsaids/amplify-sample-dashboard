@@ -1,15 +1,29 @@
 {
-  "name": "amplify-sample-dashboard",
-  "version": "1.0.0",
+  "name": "health-tracker",
   "private": true,
+  "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "vite build",
-    "build:cloud": "vite build",
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
     "preview": "vite preview"
   },
+  "dependencies": {
+    "@aws-amplifygen3/backend-client-js": "latest",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3"
+  },
   "devDependencies": {
-    "vite": "^6.0.0"
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "esbuild": "^0.28.2",
+    "oxlint": "^1.94.0",
+    "tsx": "^4.23.15",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
   }
 }

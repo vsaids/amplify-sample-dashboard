@@ -1,0 +1,14 @@
+{
+  "name": "amplify-sample-dashboard",
+  "deploy": {
+    "install": "npm install",
+    "build": "npm run build",
+    "output_directory": "dist"
+  },
+  "backend": {
+    "auth": {
+      "appName": "Health Tracker",
+      "emailAndPassword": { "enabled": true }
+    }
+  }
+}
